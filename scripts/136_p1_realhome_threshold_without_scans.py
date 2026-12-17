@@ -56,7 +56,12 @@ def main():
              "share_of_above_t_all_that_is_scanlike": float((sv[ben & cv] > t_all).sum() / max(1, (sv[ben] > t_all).sum())),
              "scanlike_share_above_t_clean": float((sv[ben & cv] > t_cln).mean()),
              "scanlike_score_median": float(np.median(sv[ben & cv])) if (ben & cv).any() else None,
-             "clean_benign_score_median": float(np.median(sv[ben & ~cv]))}
+             "clean_benign_score_median": float(np.median(sv[ben & ~cv])),
+             # score-level comparison (user question 2026-12-17): where each group sits, median and upper tail
+             "scanlike_q": {q: float(np.quantile(sv[ben & cv], q)) for q in (0.5, 0.9, 0.99)},
+             "clean_q": {q: float(np.quantile(sv[ben & ~cv], q)) for q in (0.5, 0.9, 0.99)},
+             "scanlike_mean": float(sv[ben & cv].mean()), "clean_mean": float(sv[ben & ~cv].mean()),
+             "attack_median": float(np.median(sv[~ben]))}
         res["models"][str(m)] = r
         print(f"{str(m):14s} t {t_all:.4f} -> {t_cln:.4f} | home FPR {100 * r['home_fpr_all']:5.2f}% -> "
               f"{100 * r['home_fpr_clean']:5.2f}% | val recall {100 * r['val_recall_all']:5.1f}% -> "
