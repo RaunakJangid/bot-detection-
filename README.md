@@ -1,10 +1,17 @@
 # SHIELD-IoT
 
-**SHAP-Guided Knowledge Distillation with Hybrid EHO–ACO for Lightweight Botnet Detection and Resilient Security Controller Placement**
+Code for two companion papers on IoT intrusion detectors after deployment. Both are measurement studies; neither claims a new detector or a better optimiser.
 
-The project has two coupled parts:
+1. **When the alarm threshold breaks (IEEE Internet of Things Journal, submitted).** A detector's lab false-alarm budget (for example 1%) is tested on new IoT traffic: CICIoMT2024 captures, IoT-23 capture shifts, real smart-home traces (public UNSW IoT traces), a live Mininet testbed and an nRF52832 microcontroller. It measures how the budget breaks, when re-setting the threshold on normal flows repairs it, whether a label-free KS warning tells when it does not, and what rate blocking costs normal hosts.
+2. **Bounded escalation for cascaded detection and controller placement (IEEE Transactions on Network and Service Management, submitted).** A small model escalates uncertain flows to a large model, so the escalation share sets how many flows an SDN controller can handle. It measures how far that share moves under shift and attack, bounds it per controller with a sliding-window quota, and uses the bound as the capacity in exact controller placement. Population metaheuristics (including the EHO-ACO hybrid below) are compared as fast re-planners; the ablation shows that the simulated-annealing step does the work, so EHO-ACO is one workable method, not a better one.
 
-1. **Detection.** A residual-MLP teacher is explained with SHAP. A tiny student (about 3–5k parameters) is then distilled on the SHAP-selected features, using an attribution-alignment loss. It's evaluated on three datasets under a leakage-free protocol, and across networks (CICIoT2023 ⇄ CICIoMT2024).
+Each paper builds every number from result files; [results/PAPER_TABLES.md](results/PAPER_TABLES.md) maps each table to the script and result file that produce it. Datasets are not redistributed; all are public.
+
+The sections below document the original pipeline (October 2026), from which both papers started: a SHAP-guided distilled student and a hybrid EHO–ACO placement search. Later scripts (`scripts/40` onwards) add the experiments of the two papers.
+
+### Original pipeline
+
+1. **Detection.** A residual-MLP teacher is explained with SHAP. A tiny student (about 3–5k parameters) is then distilled on the SHAP-selected features, using an attribution-alignment loss. It's evaluated on three datasets under a leakage-free protocol, and across networks (CICIoT2023 ⇄ CICIoMT2024). (Later tests found that this student does not beat a plain small MLP trained on all features; see `scripts/127_shield_vs_small_mlp.py`.)
 2. **Placement.** A hybrid Elephant Herding + Ant Colony optimiser places SDN security controllers so that latency stays low under failures. The student's measured throughput sets each controller's capacity, which links the two parts.
 
 ## Setup (GPU desktop)
