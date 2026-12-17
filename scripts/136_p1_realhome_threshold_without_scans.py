@@ -51,6 +51,10 @@ def main():
              "home_fpr_all": float((u > t_all).mean()), "home_fpr_clean": float((u > t_cln).mean()),
              "val_recall_all": float((sv[~ben] > t_all).mean()), "val_recall_clean": float((sv[~ben] > t_cln).mean()),
              "val_fpr_clean_benign_at_t_all": float((sv[ben & ~cv] > t_all).mean()),
+             # mechanism check: where the scan-like flows sit relative to the old (all-normal) 99th percentile
+             "scanlike_share_above_t_all": float((sv[ben & cv] > t_all).mean()),
+             "share_of_above_t_all_that_is_scanlike": float((sv[ben & cv] > t_all).sum() / max(1, (sv[ben] > t_all).sum())),
+             "scanlike_share_above_t_clean": float((sv[ben & cv] > t_cln).mean()),
              "scanlike_score_median": float(np.median(sv[ben & cv])) if (ben & cv).any() else None,
              "clean_benign_score_median": float(np.median(sv[ben & ~cv]))}
         res["models"][str(m)] = r
