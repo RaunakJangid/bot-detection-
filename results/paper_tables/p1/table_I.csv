@@ -1,0 +1,7 @@
+Study,Shift and data,Repair in time order,Label-free check,Blocking cost
+Jin & Lee [7],"cross-dataset, 1 seed",no,quantile budget,no
+Ha & Kim [8],"CICIDS2017, 5 seeds",no,no,no
+Bouke et al. [9],"replay, CICIDS2017",no,no,no
+Nguyen et al. [10],shuffled IoT streams,"adaptive, shuffled",no,no
+Ahmed et al. [14],"1-year gap, CIC-IDS",test-time adaptation,conformal,no
+This work,"IoT captures, real home, live","real home, 11 IoT-23 streams","KS, 5 signals",yes

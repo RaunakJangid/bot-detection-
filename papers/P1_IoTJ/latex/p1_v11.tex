@@ -1,0 +1,476 @@
+\documentclass[journal]{IEEEtran}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{array}
+\usepackage{url}
+\usepackage{cite}
+\usepackage[hidelinks]{hyperref}
+\hyphenation{Kol-mo-go-rov Smir-nov}
+
+\begin{document}
+
+\title{When the Alarm Threshold Breaks: False-Alarm Reliability of IoT Intrusion Detectors Under Traffic Change}
+
+\author{Raunak Jangid, Jashvant Kumar, and Chirag Joshi%
+\thanks{R. Jangid, J. Kumar, and C. Joshi are with the Department of Data Science and Engineering, Manipal University Jaipur, Jaipur, Rajasthan, India (e-mail: raunak.2502080005@muj.manipal.edu, jashvant.kumar@jaipur.manipal.edu, chirag.joshi@jaipur.manipal.edu). Corresponding author: Chirag Joshi (chirag.joshi@jaipur.manipal.edu)}}
+
+\markboth{IEEE Internet of Things Journal}%
+{Jangid \MakeLowercase{\textit{et al.}}: When the Alarm Threshold Breaks}
+
+\maketitle
+
+\begin{abstract}
+An IoT intrusion detector raises an alarm when a flow's attack score exceeds a threshold set in the lab so that a fixed share of normal flows, such as 1\%, raises false alarms. This paper tests whether that rate holds on a new network and evaluates commissioning on normal flows, a label-free shift warning and rate-based blocking. Detectors are evaluated on CICIoMT2024, 11 IoT-23 capture settings, real smart-home traffic, a Mininet testbed and an nRF52832 microcontroller. With the lab threshold, a 1\% target becomes 3.4\% (XGBoost) to 19.8\% (small MLP) in the real home and 3.0\% (19-class) to 3.9\% (6-class) on later CICIoMT2024 traffic; on IoT-23, most false alarms fall on connection attempts labelled benign. Re-setting the threshold on 1,000 normal flows on site restores a median near 1\%, but only with a clean window, and in time order it ages: in the real home, windows recorded at random times give 1.8\% at the 95th percentile. A Kolmogorov-Smirnov warning on unlabeled scores does not separate failed from working detectors within IoT-23 (AUC 0.63) and fires on normal traffic alone. Live, IPv6 neighbour-discovery flows kept the warning on in 80\% of quiet checks (19\% without them), and rate blocking stopped all four single-source attacks but blocked every normal host whose burst exceeded the limit and missed distributed attacks. On the microcontroller the procedure gives exactly the PC results at 0.43 ms (2-class model) to 1.74 ms (34-class) per flow. Thresholds should be re-set on site from a verified clean window, repeatedly.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Internet of Things, intrusion detection, distribution shift, false alarm rate, threshold calibration, software-defined networking
+\end{IEEEkeywords}
+
+\IEEEpeerreviewmaketitle
+
+\section{Introduction}
+\subsection{Background and Motivation}
+
+\IEEEPARstart{I}{N} 2016 the Mirai botnet took over hundreds of thousands of cameras and routers and used them for some of the largest denial-of-service attacks seen at the time~\cite{r1}. Machine learning intrusion detectors have since become a standard defence for IoT networks, and on public datasets such as CICIoT2023~\cite{r2} and CICIoMT2024~\cite{r3} they often report accuracies near 99\%~\cite{r4}.
+
+Accuracy, however, is not how a detector is used. In operation the detector raises an alarm when the attack score of a flow exceeds a threshold, and the operator sets this threshold so that only a small, fixed share of normal flows, for example 1\%, raises alarms. This false-alarm budget is a promise to the operator. Because normal flows far outnumber attacks, the false-alarm rate decides whether alarms are usable at all~\cite{r5,r6}: a home network with 40,000 flows per day already produces 400 false alarms per day at 1\%, and 4,000 if the real rate is 10\%. The promise is made in the lab, where the threshold is chosen, but it has to hold on a different network.
+\subsection{Research Gap}
+
+Recent studies show that thresholds chosen on one dataset do not carry over to another~\cite{r7,r8,r9}, and three questions remain open for IoT deployments:
+\begin{itemize}
+\item \textbf{G1, the cause on IoT traffic.} Prior studies use few models and one seed~\cite{r7} or mix unseen attacks with drift of normal traffic~\cite{r8}, so it is unclear how the budget fails on real IoT captures.
+\item \textbf{G2, a repair tested in time order.} Jin and Lee set label-free budgets on target scores but leave drift-triggered re-estimation to future work~\cite{r7}, as do Ha and Kim~\cite{r8} and Bouke et al., whose threshold re-derived from training data did not help~\cite{r9}. Adaptive thresholds were tested on reordered benchmark streams, not traffic in time order~\cite{r10}, and the guarantee of a quantile threshold rests on exchangeable data~\cite{r11}. When a repair works on a live network is therefore unknown.
+\item \textbf{G3, knowing when the repair is not enough.} Label-free shift tests on model outputs are established~\cite{r12,r13} and were audited on intrusion data with a one-year gap~\cite{r14}, but whether they can tell an IoT operator that detection has failed, and what a blocking fallback costs normal devices, has not been measured.
+\end{itemize}
+
+Three research questions follow, one per gap, each answered by one experiment. RQ1: does the lab threshold keep its false-alarm rate on new IoT traffic? RQ2: does re-setting the threshold on normal flows of the new network restore the rate, and what does it need? RQ3: can a label-free warning tell when the repair is not enough, and what does rate-based blocking cost normal devices?
+\subsection{Contributions}
+
+The three tools studied here, threshold re-estimation on normal traffic, a Kolmogorov-Smirnov (KS) test on model scores and rate-based blocking, are known. The contribution is the evidence on when they work on IoT traffic and when they do not:
+\begin{itemize}
+\item \textbf{Two failure directions (RQ1):} far more false alarms than promised, or the promised rate with most attacks missed.
+\item \textbf{A repair and its limits (RQ2):} commissioning restores the median rate where attacks still rank above normal traffic, but the threshold ages in time order and 5\% attack flows in the window remove almost all detection.
+\item \textbf{A negative result (RQ3):} the KS distance follows the dataset and normal drift, not failed detection.
+\item \textbf{The cost of blocking (RQ3):} rate blocking stops single-source attacks within seconds but blocks normal hosts with legitimate bursts and misses distributed attacks; on an nRF52832 the procedure matches the PC exactly.
+\end{itemize}
+
+A companion paper uses the same detectors for SDN controller placement~\cite{r15}; this paper contains no placement results.
+\section{Related Work}
+\subsection{Thresholds Under Shift}
+
+Cross-dataset drift between CICIoT2023 and CICIoMT2024 sharply lowers IoMT detection performance~\cite{r16}. Closer to the operating point, Jin and Lee transfer 5\% thresholds across datasets and in time order~\cite{r7}, and Ha and Kim report the tail of realised over target false-positive rate (FPR) under unseen attacks~\cite{r8}. Yue et al. move a 1\% threshold to an unseen device~\cite{r17}, Bouke et al. find that good ranking does not imply a stable threshold~\cite{r9}, and a synthetic benchmark finds that calibration and drift change which detector looks best~\cite{r18} (Table XI). Rebuilding CICIoT2023, CICIoMT2024 and CIC IIoT 2025 from their packet captures with corrected labels, Noura and Salman find that a 1\% threshold set on training traffic flags 1.2\% to 4.0\% of the later normal test records~\cite{r19}. None of these studies tests a repair on a live or time-ordered IoT network.
+\subsection{Label-Free Monitoring and Conformal Thresholds}
+
+Black-box shift detection tests the outputs of a trained classifier for a change~\cite{r12}; applied with a KS test to those outputs, it was among the strongest detectors in an empirical study of dataset shift~\cite{r13}. Other label-free signals estimate accuracy from thresholded confidence~\cite{r20} or use conformal prediction sets~\cite{r21}, and Transcend flags drift against the training data of a malware classifier~\cite{r22}. Across a one-year shift between CIC-IDS2017 and CSE-CIC-IDS2018, most such signals misjudge performance and only conformal abstention was reliable~\cite{r14}. A split-conformal threshold holds its rate only when calibration and test data are exchangeable~\cite{r11,r21}.
+\subsection{Mitigation and Its Cost}
+
+Detect-and-block with OpenFlow drop rules is easy to build in emulated SDN testbeds~\cite{r23}. Legitimate surges can look like floods~\cite{r24}, so a rate rule can block normal devices, a cost rarely measured next to the attacks it stops. Microcontroller studies time detectors on real devices but report no flow-by-flow check against the PC (Table XI).
+\subsection{Summary and Positioning}
+\begin{table}[!t]
+\renewcommand{\arraystretch}{1.15}
+\setlength{\tabcolsep}{3pt}
+\caption{Closest Studies and This Work}
+\centering
+\footnotesize
+\begin{tabular}{@{}>{\raggedright\arraybackslash\hspace{0pt}}p{0.2500\dimexpr\linewidth-10\tabcolsep\relax}>{\centering\arraybackslash\hspace{0pt}}p{0.2794\dimexpr\linewidth-10\tabcolsep\relax}>{\centering\arraybackslash\hspace{0pt}}p{0.1765\dimexpr\linewidth-10\tabcolsep\relax}>{\centering\arraybackslash\hspace{0pt}}p{0.1618\dimexpr\linewidth-10\tabcolsep\relax}>{\centering\arraybackslash\hspace{0pt}}p{0.1324\dimexpr\linewidth-10\tabcolsep\relax}@{}}
+\hline
+\textbf{Study} & \textbf{Shift and data} & \textbf{Repair in time order} & \textbf{Label-free check} & \textbf{Blocking cost} \\ \hline
+Jin \& Lee~\cite{r7} & cross-dataset, 1 seed & no & quantile budget & no \\
+Ha \& Kim~\cite{r8} & CICIDS2017, 5 seeds & no & no & no \\
+Bouke et al.~\cite{r9} & replay, CICIDS2017 & no & no & no \\
+Nguyen et al.~\cite{r10} & shuffled IoT streams & adaptive, shuffled & no & no \\
+Ahmed et al.~\cite{r14} & 1-year gap, CIC-IDS & test-time adaptation & conformal & no \\
+This work & IoT captures, real home, live & real home, 11 IoT-23 streams & KS, 5 signals & yes \\
+\hline
+\end{tabular}
+\end{table}
+
+Table I shows the position. This paper measures how the budget fails on IoT captures, tests the repair in time order and with contaminated windows, checks the strongest known label-free warning against the right target, and measures what blocking costs. The next section defines that target.
+\section{Problem Formulation}
+\subsection{Deployment Model}
+
+A detector at an IoT gateway or SDN controller gives each flow x an attack score s(x) in [0, 1], one minus the predicted benign probability, and raises an alarm when s(x) > t. The operator fixes a false-alarm budget \ensuremath{\alpha}, the share of normal flows allowed to raise alarms. In the lab the threshold is the (1\ensuremath{-}\ensuremath{\alpha}) quantile of the scores of the normal validation flows $V_{B}$, as defined in Eq. (1):
+\begin{equation}
+t_{0} = Q_{1-\alpha}\bigl(\{\, s(x) : x \in V_{B} \,\}\bigr)
+\end{equation}
+
+On the new network no labels are available, but a short window of traffic can be recorded while the network is set up. The following metrics are computed with the labels of the evaluation data only.
+\subsection{Metrics}
+
+For the normal flows B and the attack flows A of the new traffic, the realised false-positive rate and the recall of a threshold t are defined in Eqs. (2) and (3):
+\begin{equation}
+\mathrm{FPR}(t) = \frac{\lvert\{x \in B : s(x) > t\}\rvert}{\lvert B\rvert}
+\end{equation}
+\begin{equation}
+\mathrm{TPR}(t) = \frac{\lvert\{x \in A : s(x) > t\}\rvert}{\lvert A\rvert}
+\end{equation}
+
+With \ensuremath{\alpha} = 1\%, the budget holds when the FPR is at most 1\%. Following~\cite{r8}, a group of M models, each with its own threshold $t_{m}$, is summarised by the FPR of its worst 5\% of models, the 95th percentile over the models in Eq. (4),
+\begin{equation}
+\mathrm{FPR}_{w} = Q_{0.95}\bigl(\{\mathrm{FPR}_{m}(t_{m}) : m = 1, \dots, M\}\bigr)
+\end{equation}
+
+and by B3, the share of models whose FPR stays at or below 3\%, in Eq. (5):
+\begin{equation}
+\mathrm{B3} = \frac{1}{M}\sum_{m} \mathbf{1}\bigl[\mathrm{FPR}_{m}(t_{m}) \le 3\%\bigr]
+\end{equation}
+\subsection{When Can a Threshold Help?}
+
+A broken budget can always be fixed by moving the threshold, so the real question is whether the detector still catches attacks once the false-alarm rate is right. This is measured by the best recall that any threshold reaches at the budget, defined in Eq. (6):
+\begin{equation}
+R^{*}_{\alpha} = \max_{t:\,\mathrm{FPR}(t) \le \alpha} \mathrm{TPR}(t)
+\end{equation}
+
+$R^{*}_{\alpha}$ uses labels and is a diagnostic, not part of the procedure. A setting is Case 1 when the median $R^{*}_{\alpha}$ over its models is at least 0.5, so a correct threshold still catches most attacks, and Case 2 otherwise, so no threshold of the form s(x) > t makes the detector useful. Cutoffs of 0.5 and 0.8 give the same split. The ROC-AUC on the new traffic is reported as a second diagnostic.
+\section{Materials and Methods}
+\subsection{Data and Settings}
+
+Each dataset tests one kind of change, and together they give 16 shift settings, 2 controls and a real home (Table II).
+\begin{table}[!t]
+\renewcommand{\arraystretch}{1.15}
+\setlength{\tabcolsep}{3pt}
+\caption{Data, Settings and Models}
+\centering
+\footnotesize
+\begin{tabular}{@{}>{\raggedright\arraybackslash\hspace{0pt}}p{0.3636\dimexpr\linewidth-6\tabcolsep\relax}>{\centering\arraybackslash\hspace{0pt}}p{0.4394\dimexpr\linewidth-6\tabcolsep\relax}>{\centering\arraybackslash\hspace{0pt}}p{0.1970\dimexpr\linewidth-6\tabcolsep\relax}@{}}
+\hline
+\textbf{Data} & \textbf{Settings} & \textbf{Models} \\ \hline
+CICIoMT2024~\cite{r3} & 3 tasks, later test hours & 73, 84, 84 \\
+CICIoT2023~\cite{r2} & provided split (control) & 61 \\
+CICIoT2023 \ensuremath{\leftrightarrow} CICIoMT2024 & cross-dataset, 2 directions & 5 each \\
+IoT-23~\cite{r25} & 2 same-family, 2 hold-out, 7 LOCO captures & 24 or 9 \\
+IoT-23 & random split (control) & 24 \\
+UNSW smart home~\cite{r26} & 3 days, normal traffic only & 10 \\
+Mininet + Zeek~\cite{r23,r27} & live network & 1 \\
+nRF52832~\cite{r28} & on-device check & 2 students, live \\
+\hline
+\end{tabular}
+\par\vspace{2pt}\parbox{\linewidth}{\scriptsize Models: gradient-boosted trees, random forests, ensembles, residual-MLP teachers, CNN and transformer baselines, and distilled or quantised student networks of 2,978 (CICIoMT2024 2-class) to 16,354 (CICIoT2023 34-class) parameters, with 1 to 5 seeds per model type. The live detector has 7,170 parameters. LOCO = leave-one-capture-out.}
+\end{table}
+
+The official CICIoMT2024 test files continue each recording after its training part~\cite{r19}; for normal traffic they hold the 4 h that follow 22 h of training traffic, a shift in time. Its Wi-Fi and MQTT traffic is used. Rows are labelled by capture file and IAT is a capture clock~\cite{r19}; IAT is removed, labels are kept as published. IoT-23 gives malware and normal captures recorded separately, and its Zeek flow features without addresses or ports are used in three designs. In the same-family design the held-out captures contain malware families that remain in training; the others are a capture hold-out and leave-one-capture-out over 16 captures, of which 7 keep at least 100 normal and 100 attack flows after de-duplication. Each capture keeps at most 300,000 flows per label: all normal flows of a capture up to 75,000 and a random share of the rest. The normal stream of 5 of the 7 evaluated captures is therefore complete and in time order, while attack shares are those of the sample, not of the network. Each IoT-23 capture is evaluated on its own. The real-home traces are the public UNSW IoT traces, recorded by Sivanathan et al. in their smart-environment testbed with 28 IoT devices plus phones and laptops~\cite{r26}; no traffic was captured for this work. The three days used (2016-09-23 to 2016-09-25) contain 37.5k to 46.1k flows per day, are processed with the same Zeek features and contain no attacks, so they measure false alarms; attacks were not injected into a live home for safety and consent reasons. Two settings without capture shift serve as controls: the train, validation and test files of a pre-split CICIoT2023 copy published on Kaggle~\cite{r29}, whose split was made by the uploader, and a random IoT-23 split. Settings that share captures are grouped into 10 clusters for the statistics.
+\subsection{Detectors and Protocol}
+
+The detectors are gradient-boosted trees (XGBoost~\cite{r30} and others), random forests, ensembles and neural networks of several sizes, some trained by distillation~\cite{r31}. Three rules keep the evaluation strict: a capture-time feature (IAT) is removed from the CIC data, identical feature vectors that occur in more than one split are removed, and thresholds and model choices use validation data only. The model pool was built in earlier versions of this work while test results were visible, so the offline results are partly exploratory; the finding, however, does not depend on which models were kept. In the two controls 0 of 85 models exceed twice the budget (2\% FPR), against 64\% to 74\% of the models on each CICIoMT2024 task, all 10 in the cross-dataset transfers and all 10 in the real home. The live detector is a neural network with 44 Zeek inputs, two hidden layers of 64 units and 7,170 parameters, trained on IoT-23.
+\subsection{Deployment Procedure}
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig_v5_overview.png}
+\caption{Deployment procedure and what each experiment tests.}
+\end{figure}
+
+The procedure in Fig. 1 has three steps. \textbf{Step 1, commissioning,} records K normal flows of the new network and re-sets the threshold to the split-conformal quantile of their scores~\cite{r21}, as defined in Eq. (7),
+\begin{equation}
+t_{c} = s_{(\lceil (K+1)(1-\alpha) \rceil)}
+\end{equation}
+
+where $s_{(j)}$ is the j-th smallest commissioning score and K = 1,000. If the commissioning flows and the later normal flows are exchangeable, the expected FPR of $t_{c}$ is at most \ensuremath{\alpha}; consecutive flows of a live network need not be exchangeable, which Experiment 2 tests. Step 1 fixes the threshold once, so it cannot react when the traffic changes later or when the detector no longer separates attacks. \textbf{Step 2, shift warning,} is meant to cover this case without labels. It uses the KS distance, a standard measure of how far apart two samples of numbers are. Each sample is turned into a cumulative distribution, the share of scores below each value u, and the KS distance is the largest vertical gap between the two curves, as defined in Eq. (8),
+\begin{equation}
+D_{\mathrm{KS}} = \sup_{u} \lvert F_{R}(u) - F_{D}(u) \rvert
+\end{equation}
+
+where $F_{R}$ is the distribution of reference scores and $F_{D}$ that of recent unlabeled scores. $D_{\mathrm{KS}}$ is 0 when the two distributions are identical and 1 when they do not overlap. The KS distance is chosen for three reasons. It needs only the detector scores, which the gateway already computes, and no labels. It makes no assumption about the shape of the score distribution. Applied to model outputs, it was the best-performing label-free shift test in prior benchmarks~\cite{r12,r13}. The warning is raised when the two-sample KS test at significance 0.001 rejects for n reference and m recent scores, as defined in Eq. (9):
+\begin{equation}
+D_{\mathrm{KS}} > 1.949\,\sqrt{\frac{n + m}{n\,m}}
+\end{equation}
+
+The reference is either the validation scores or the commissioning scores; both are evaluated offline, and the live gateway uses the commissioning scores because it does not store validation data. \textbf{Step 3, rate blocking,} is active while the warning is on and blocks a source whose number $N_{s}$ of new flows in a 5 s window of flow start times satisfies Eq. (10),
+\begin{equation}
+N_{s} > \max(10,\ 3\,N_{\max})
+\end{equation}
+
+where $N_{\mathrm{max}}$ is the largest per-source count seen in the commissioning window. No labels are used in Eqs. (7) to (10).
+\subsection{Experimental Design}
+
+Each research question is answered by one experiment, and every experiment compares a method with a baseline on the same data (Table III).
+\begin{table}[!t]
+\renewcommand{\arraystretch}{1.15}
+\setlength{\tabcolsep}{3pt}
+\caption{Experimental Design}
+\centering
+\footnotesize
+\begin{tabular}{@{}>{\raggedright\arraybackslash\hspace{0pt}}p{0.1014\dimexpr\linewidth-8\tabcolsep\relax}>{\centering\arraybackslash\hspace{0pt}}p{0.2464\dimexpr\linewidth-8\tabcolsep\relax}>{\centering\arraybackslash\hspace{0pt}}p{0.4058\dimexpr\linewidth-8\tabcolsep\relax}>{\centering\arraybackslash\hspace{0pt}}p{0.2464\dimexpr\linewidth-8\tabcolsep\relax}@{}}
+\hline
+\textbf{RQ} & \textbf{Experiment} & \textbf{Comparison} & \textbf{Measures} \\ \hline
+RQ1 & 1: lab threshold & control vs shifted settings & FPR, $\mathrm{FPR}_{w}$, B3, recall, $R^{*}$ \\
+RQ2 & 2: commissioning & lab vs Step 1; window start and K; 0, 1, 5, 10\% attack flows in the window & FPR, $\mathrm{FPR}_{w}$, recall \\
+RQ3 & 3a: shift warning & KS vs four label-free signals; attack share matched; held-out threshold & AUC, warning rates \\
+RQ3 & 3b: live ablation & 5 configurations, 5 scenarios, 5 runs & time to block, hosts blocked \\
+RQ3 & 3c: on device & nRF52832 vs PC & agreement, time \\
+\hline
+\end{tabular}
+\end{table}
+
+Commissioning uses the first K normal flows in time order where flow times exist (IoT-23 and the real home; K is half the normal flows when fewer than 2,000 exist) and 20 random windows otherwise; the robustness check starts the window at 20 random times instead. Confidence intervals come from 2,000 bootstrap resamples of the 10 capture clusters, so settings that share captures are never counted as independent. The four comparison signals of Experiment 3a are the disagreement with a model of another family at 0.5, one minus the average thresholded confidence (ATC)~\cite{r20}, the AUC of a domain classifier between validation and deployment flows, and the share of flows whose 95\% conformal prediction set is not a single class~\cite{r14}. Offline experiments ran on one desktop with a 12-core (20-thread) Intel i7-12700F, 32 GB of RAM and an NVIDIA RTX 3060.
+\section{Results}
+\subsection{Experiment 1: Does the Lab Threshold Hold?}
+
+The controls show that the detectors are competent: with no shift, the lab threshold gives a median FPR of 1.0\% on CICIoT2023 and 1.1\% on IoT-23 at 98\% to 99\% recall. Fig. 2 and Table IV show what happens on new traffic.
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig_v5_settings.png}
+\caption{Median FPR (top, log scale) and recall (bottom) per setting at the lab threshold and after Step 1. Shaded: Case 2 (median $R^{*}_{1\%}$ < 0.5). Dashed: 1\% target; dotted: 50\% recall. FPR values below 0.1\% are drawn at 0.1\%. F = same family, H = hold-out, L = leave-one-capture-out.}
+\end{figure}
+\begin{table*}[!t]
+\renewcommand{\arraystretch}{1.15}
+\setlength{\tabcolsep}{3pt}
+\caption{Experiments 1 and 2: Lab Threshold Versus Step 1}
+\centering
+\footnotesize
+\begin{tabular}{@{}>{\raggedright\arraybackslash\hspace{0pt}}p{0.2692\dimexpr\linewidth-14\tabcolsep\relax}>{\centering\arraybackslash\hspace{0pt}}p{0.0513\dimexpr\linewidth-14\tabcolsep\relax}>{\centering\arraybackslash\hspace{0pt}}p{0.1410\dimexpr\linewidth-14\tabcolsep\relax}>{\centering\arraybackslash\hspace{0pt}}p{0.1282\dimexpr\linewidth-14\tabcolsep\relax}>{\centering\arraybackslash\hspace{0pt}}p{0.1410\dimexpr\linewidth-14\tabcolsep\relax}>{\centering\arraybackslash\hspace{0pt}}p{0.1282\dimexpr\linewidth-14\tabcolsep\relax}>{\centering\arraybackslash\hspace{0pt}}p{0.1410\dimexpr\linewidth-14\tabcolsep\relax}@{}}
+\hline
+\textbf{Group} & \textbf{n} & \textbf{Lab FPR (\%)} & \textbf{Lab worst 5\% FPR (\%)} & \textbf{Step 1 FPR (\%)} & \textbf{Step 1 worst 5\% FPR (\%)} & \textbf{Step 1 recall (\%)} \\ \hline
+Controls (no shift) & 2 & 1.0 to 1.1 & 1.2 to 1.3 & 0.93 to 0.96 & 1.09 to 1.13 & 97.4 to 98.8 \\
+CICIoMT2024 later test traffic & 3 & 3.0 to 3.9 & 6.6 to 8.7 & 0.96 to 0.97 & 1.11 to 1.16 & 99.6 \\
+Cross-dataset transfer & 2 & 70.9 to 88.2 & 76.8 to 89.5 & 0.75 to 0.92 & 0.97 to 1.03 & 91.8 to 96.4 \\
+IoT-23, Case 1 & 2 & 0.0 to 19.2 & 0.2 to 33.8 & 0.00 to 0.54 & 0.57 to 1.08 & 98.7 to 99.3 \\
+IoT-23, Case 2 & 9 & 0.0 to 99.3 & 0.1 to 99.3 & 0.05 to 4.40 & 0.54 to 5.04 & 0.0 to 45.0 \\
+Real home & 1 & 15.9 & 19.6 & 1.04 & 1.52 & 88.1 \\
+\hline
+\end{tabular}
+\par\vspace{2pt}\parbox{\linewidth}{\scriptsize Ranges over the settings of a group; FPR and recall are medians over models. n = settings. Real home: recall on IoT-23 validation attacks (held-out captures: see text).}
+\end{table*}
+
+The budget fails in every shifted group, but in two directions. On CICIoMT2024 the median FPR rises to 3.0\% (19-class) to 3.9\% (6-class) and the worst 5\% of models reach 6.6\% (19-class) to 8.7\% (2-class), while recall stays above 99\%; in the real home the median FPR is 15.9\% (95\% interval over models 3.7 to 17.7\%) and ranges from 3.4\% (XGBoost, best) to 19.8\% (small MLP, worst), about 1,400 and 8,100 false alarms per day at the average of 40,900 flows per day; the 4 large models (XGBoost, large MLP) give 3.4\% to 3.8\%, the 6 small on-device models 15.6\% to 19.8\%. Across the two directions of the cross-dataset transfer, 71\% (CICIoMT2024 to CICIoT2023) to 88\% (CICIoT2023 to CICIoMT2024) of normal flows raise alarms. On IoT-23 the picture splits by capture. Six of the 11 shifted settings exceed 3\% FPR, up to 99\% (35-1, L), and on capture 49-1, whose malware family remains in training, 87\% of normal flows raise alarms. Four other settings keep the FPR at or below 1\% but catch only 0\% (7-1, L) to 39\% (1-1, H) of attacks, because the attack scores fell below the lab threshold, and one capture is unaffected.
+
+These high rates depend on what the dataset calls normal. Tracing each false alarm to its flow record shows that many flows labelled benign are connection attempts by the infected device itself (TCP connections that never open, often to thousands of addresses on one port), a pattern other IoT-23 captures label as an attack. Table V separates the false alarms on these flows from those on the other normal flows.
+\begin{table}[!t]
+\renewcommand{\arraystretch}{1.15}
+\setlength{\tabcolsep}{3pt}
+\caption{Experiment 1: Where the IoT-23 False Alarms Fall}
+\centering
+\footnotesize
+\begin{tabular}{@{}>{\raggedright\arraybackslash\hspace{0pt}}p{0.2239\dimexpr\linewidth-8\tabcolsep\relax}>{\centering\arraybackslash\hspace{0pt}}p{0.1791\dimexpr\linewidth-8\tabcolsep\relax}>{\centering\arraybackslash\hspace{0pt}}p{0.2985\dimexpr\linewidth-8\tabcolsep\relax}>{\centering\arraybackslash\hspace{0pt}}p{0.2985\dimexpr\linewidth-8\tabcolsep\relax}@{}}
+\hline
+\textbf{Setting} & \textbf{Lab FPR (\%)} & \textbf{Alarms on scan-like flows (\%)} & \textbf{FPR on other normal flows (\%)} \\ \hline
+35-1, L & 99.3 & 100 & 3.3 \\
+49-1, F & 86.6 & 100 & 1.6 \\
+3-1, L & 66.1 & 97 & 5.7 \\
+35-1, H & 32.4 & 100 & 3.8 \\
+49-1, L & 19.2 & 100 & 0.0 \\
+34-1, L & 4.1 & 42 & 2.4 \\
+\hline
+\end{tabular}
+\par\vspace{2pt}\parbox{\linewidth}{\scriptsize Medians over models. Scan-like: flow labelled benign that comes from the capture's infected host and is a TCP connection attempt without an established session. F = same family, H = hold-out, L = leave-one-capture-out.}
+\end{table}
+
+Almost all false alarms of the five highest settings fall on these scan-like flows. On the other normal flows the lab threshold still breaks the 1\% budget in 5 settings (1.6\% (49-1, F) to 5.7\% (3-1, L)), so the failure is real but much smaller than the raw rates suggest. On the remaining normal flows the rises are consistent with drift of normal traffic, as in the tests of Ha and Kim~\cite{r8}. The scan-like flows are kept with their original labels: whether they are mislabelled cannot be decided from the data, and Section VI discusses what this means.
+
+Whether a new threshold can help depends on $R^{*}_{1\%}$, the best recall any threshold reaches at the 1\% budget. CICIoMT2024, the cross-dataset transfers, the controls and two IoT-23 captures keep $R^{*}_{1\%}$ between 0.92 and 1.00 (Case 1), whereas 9 IoT-23 settings fall between 0.00 and 0.45 (Case 2, Table VI). A high ROC-AUC does not imply a usable threshold: 4 Case 2 settings have an AUC of at least 0.85 but an $R^{*}_{1\%}$ of at most 0.45. On 34-1 the AUC is 0.986 and $R^{*}_{1\%}$ 0.00, because its attacks rank above most, but not above the top 1\%, of its normal flows. This most extreme case rests on the scan-like flows: without them 34-1 reaches 0.96, and no setting combines an AUC of at least 0.95 with an $R^{*}_{1\%}$ of at most 0.10. A milder gap remains: without them, capture 3-1 (LOCO) has an AUC of 0.948 but an $R^{*}_{1\%}$ of 0.40. On capture 35-1 the ranking is inverted: with the score reversed, $R^{*}_{1\%}$ is 1.00 (LOCO) and 0.97 (hold-out), so an orientation check~\cite{r7} would repair this one capture but none of the other eight. Capture 35-1 labels a Telnet scan by the infected device benign and its denial-of-service flows attacks, the opposite of the training captures. The operating-point definition is therefore the stricter test, and it sets the expectation for Experiment 2: a re-set threshold should repair Case 1 and fail in Case 2 (original labels; Section VI-B gives the label sensitivity).
+\begin{table}[!t]
+\renewcommand{\arraystretch}{1.15}
+\setlength{\tabcolsep}{3pt}
+\caption{Experiment 1: Ranking Versus Operating Point in Case 2}
+\centering
+\footnotesize
+\begin{tabular}{@{}>{\raggedright\arraybackslash\hspace{0pt}}p{0.3016\dimexpr\linewidth-10\tabcolsep\relax}>{\centering\arraybackslash\hspace{0pt}}p{0.1587\dimexpr\linewidth-10\tabcolsep\relax}>{\centering\arraybackslash\hspace{0pt}}p{0.1429\dimexpr\linewidth-10\tabcolsep\relax}>{\centering\arraybackslash\hspace{0pt}}p{0.2063\dimexpr\linewidth-10\tabcolsep\relax}>{\centering\arraybackslash\hspace{0pt}}p{0.1905\dimexpr\linewidth-10\tabcolsep\relax}@{}}
+\hline
+\textbf{Setting} & \textbf{ROC-AUC} & \textbf{R*1\%} & \textbf{ROC-AUC without scan-like} & \textbf{R*1\% without scan-like} \\ \hline
+34-1, L & 0.986 & 0.00 & 0.995 & 0.96 \\
+49-1, F & 0.958 & 0.45 & 1.000 & 0.99 \\
+1-1, L & 0.898 & 0.10 & 0.988 & 0.69 \\
+1-1, H & 0.871 & 0.41 & 0.926 & 0.75 \\
+3-1, L & 0.560 & 0.35 & 0.948 & 0.40 \\
+7-1, F & 0.504 & 0.09 & 0.504 & 0.09 \\
+7-1, L & 0.460 & 0.38 & 0.460 & 0.38 \\
+35-1, H & 0.034 & 0.00 & 0.034 & 0.00 \\
+35-1, L & 0.000 & 0.00 & 0.032 & 0.00 \\
+\hline
+\end{tabular}
+\par\vspace{2pt}\parbox{\linewidth}{\scriptsize Medians over models. R*1\%: best recall any threshold reaches at the 1\% budget. Without scan-like: the connection attempts of the infected host labelled benign are removed (Section VI-B); attacks unchanged.}
+\end{table}
+\subsection{Experiment 2: Does Commissioning Restore the Budget?}
+
+Table IV confirms the expectation for Case 1. In every Case 1 group, Step 1 returns the median FPR to 0.00\% (48-1, L) to 1.04\% (real home), the worst 5\% of models to 0.6\% (48-1, L) to 1.5\% (real home) and B3 to 100\%. On CICIoMT2024 the worst 5\% of models move from 6.6\% (19-class) to 8.7\% (2-class) FPR to 1.1\% (6-class) to 1.2\% (19-class), while recall stays at 99.6\%. In the real home, commissioning on the first 1,000 flows of day 1, which took 36 minutes to collect, brings the median from 15.9\% to 1.04\% (95\% interval 0.86 to 1.29\%) and the worst 5\% from 19.6\% to 1.5\% over days 1 to 3. The same repair holds for ten models retrained without the held-out IoT-23 captures: 6.3\% to 1.0\%. Home recall cannot be measured; recall is 90\% before and 88\% after Step 1 on IoT-23 validation flows, 55\% and 55\% on held-out captures of known families and 3\% on unseen families: Step 1 leaves recall almost unchanged, and the detector limits it.
+
+Case 2 is not repaired (nor without the scan-like flows, Section VI-B). The median FPR after Step 1 stays above 1\% in 8 of the 9 settings (1.1\% (3-1, L) to 4.4\% (35-1, L)), and recall stays at 0\% (35-1, L) to 45\% (49-1, F). Commissioning on the first flows of a capture is also not a guarantee in Case 1. Started at 20 random times instead, the window gives a median of 0.90\% on capture 49-1 (K = 500) and 1.23\% in the real home (K = 1,000), with a 95th percentile of 1.81\%. Random normal flows drawn from the same stream give 0.88\% and 1.63\%. In the Case 2 captures, random-time windows give medians of 0.2\% (49-1, F, K = 500) to 4.1\% (7-1, L, K = 250). The quantile guarantee holds for exchangeable windows; in time order the threshold ages with the traffic, and a larger K narrows the spread (real home, 95th percentile 3.6\% at K = 250, 1.8\% at K = 1,000). In 14 of 495 model instances, more than 1\% of normal flows sit at the maximum score, so the threshold equals it and the detector cannot alarm at all.
+
+Fig. 3 and Table VII show what happens when the commissioning window is not clean.
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig_v5_contam.png}
+\caption{Median recall after Step 1 when the commissioning window contains attack flows. Real home: recall on IoT-23 validation attacks.}
+\end{figure}
+\begin{table*}[!t]
+\renewcommand{\arraystretch}{1.15}
+\setlength{\tabcolsep}{3pt}
+\caption{Experiment 2: Attack Flows in the Commissioning Window}
+\centering
+\footnotesize
+\begin{tabular}{@{}>{\raggedright\arraybackslash\hspace{0pt}}p{0.1449\dimexpr\linewidth-12\tabcolsep\relax}>{\centering\arraybackslash\hspace{0pt}}p{0.1594\dimexpr\linewidth-12\tabcolsep\relax}>{\centering\arraybackslash\hspace{0pt}}p{0.1739\dimexpr\linewidth-12\tabcolsep\relax}>{\centering\arraybackslash\hspace{0pt}}p{0.1739\dimexpr\linewidth-12\tabcolsep\relax}>{\centering\arraybackslash\hspace{0pt}}p{0.1739\dimexpr\linewidth-12\tabcolsep\relax}>{\centering\arraybackslash\hspace{0pt}}p{0.1739\dimexpr\linewidth-12\tabcolsep\relax}@{}}
+\hline
+\textbf{Attack share} & \textbf{CICIoMT FPR (\%)} & \textbf{CICIoMT recall (\%)} & \textbf{Worst 5\% recall (\%)} & \textbf{IoT-23 49-1 recall (\%)} & \textbf{Home recall (\%)} \\ \hline
+0\% & 0.96 & 99.6 & 99.3 & 99.3 & 88.1 \\
+1\% & 0.00 & 92.8 & 45.4 & 84.2 & 81.8 \\
+5\% & 0.00 & 0.0 & 0.0 & 12.1 & 16.8 \\
+10\% & 0.00 & 0.0 & 0.0 & 1.1 & 6.4 \\
+\hline
+\end{tabular}
+\par\vspace{2pt}\parbox{\linewidth}{\scriptsize K = 1,000; medians over models and 20 windows. IoT-23 49-1 is the only Case 1 capture with enough normal flows for this test. Home recall: IoT-23 validation attacks.}
+\end{table*}
+
+With 1\% attack flows, the CICIoMT2024 threshold rises above the weakest attacks and median recall drops from 99.6\% to 92.8\% (worst 5\% of models: 45\%); with 5\%, recall falls to 0\% on CICIoMT2024, 12\% on capture 49-1 and 17\% in the real home. Eq. (7) places the threshold above the top 1\% of the window, so once attacks fill that top 1\%, the threshold sits above them. The window must be verified clean.
+\subsection{Experiment 3a: Can a Label-Free Warning Recognise Case 2?}
+\begin{table}[!t]
+\renewcommand{\arraystretch}{1.15}
+\setlength{\tabcolsep}{3pt}
+\caption{Experiment 3a: Label-Free Signals for Case 2}
+\centering
+\footnotesize
+\begin{tabular}{@{}>{\raggedright\arraybackslash\hspace{0pt}}p{0.4265\dimexpr\linewidth-8\tabcolsep\relax}>{\centering\arraybackslash\hspace{0pt}}p{0.1765\dimexpr\linewidth-8\tabcolsep\relax}>{\centering\arraybackslash\hspace{0pt}}p{0.2206\dimexpr\linewidth-8\tabcolsep\relax}>{\centering\arraybackslash\hspace{0pt}}p{0.1765\dimexpr\linewidth-8\tabcolsep\relax}@{}}
+\hline
+\textbf{Signal} & \textbf{AUC, 18 settings} & \textbf{Cluster 95\% CI} & \textbf{AUC, IoT-23 only} \\ \hline
+KS distance of scores & 0.93 & 0.60 to 1.00 & 0.78 \\
+Model disagreement & 0.84 & 0.51 to 1.00 & 0.78 \\
+ATC~\cite{r20} & 0.69 & 0.31 to 1.00 & 0.52 \\
+Domain-classifier AUC & 0.59 & 0.24 to 0.80 & 0.44 \\
+Conformal abstention~\cite{r14} & 0.53 & 0.16 to 0.89 & 0.44 \\
+\hline
+\end{tabular}
+\par\vspace{2pt}\parbox{\linewidth}{\scriptsize Case 2: median $R^{*}_{1\%}$ < 0.5 (9 of 18 settings). Reference: validation scores. Setting-level medians over models; bootstrap over 10 capture clusters.}
+\end{table}
+
+Ranked by AUC, the KS distance has the highest point AUC of the five signals (Table VIII), close to model disagreement, and conformal abstention, the most reliable signal in the earlier audit~\cite{r14}, is close to chance on IoT capture shift. The ranking, however, mostly separates datasets: all 9 Case 2 settings are IoT-23, 7 of the 9 Case 1 settings are CIC data with small distances, and within IoT-23 the AUC is 0.78. Removing the attack share as a factor confirms this. With the attack share of every deployment window matched to that of its validation data, the AUC is 0.85 over all settings (0.44 to 1.00) but 0.63 within IoT-23 (0.17 to 1.00). On normal flows alone it is 0.70 (0.40 to 0.91). In the cross-dataset transfers, the normal flows shift strongly (distance 0.89 and 0.90), but 95\% attack flows hide it.
+
+A threshold for the warning, chosen on all clusters but one and applied to windows of 1,000 flows of the held-out cluster, flags 6 of the 9 Case 2 settings and 1 of the 9 Case 1 settings. The fixed test of Eq. (9) warns on 60\% of Case 1 instances. With the commissioning window as reference, as in the live gateway, the AUC for Case 2 is 0.12.
+
+Normal traffic alone also moves the distance. Two windows of 300 normal flows from the same IoT-23 capture are declared different 19\% of the time when adjacent, 42\% when 1,000 flows apart and 51\% when 10,000 flows apart, against 0.1\% for random windows from the same flows. In the real home the rates are 3\%, 10\% and 14\%, and 11\% of 300-flow windows warn against the commissioning window. The rise with distance shows that normal IoT traffic drifts over minutes to hours, which breaks the independence the test assumes and ages the Step 1 threshold. The KS warning is therefore a sign that the traffic has changed, not evidence that detection has failed, and the last experiments measure what such a warning is worth live.
+\subsection{Experiment 3b: What Does Rate Blocking Cost?}
+
+The live testbed runs in Mininet with Open vSwitch and Zeek, with flow inactivity timeouts shortened to 3 s so that flows are reported within seconds. Six normal hosts send web, UDP and ping traffic to a server throughout, and the gateway scores every Zeek flow with the live detector. A 60 s commissioning window held 270 to 304 flows (median per configuration; single runs 177 to 321). The Step 1 threshold is set to the 99th percentile of its scores (nearly equal to Eq. (7) for windows of this size), and the rate limit of Eq. (10) is fixed from the same window. The KS warning of Eq. (9) is checked every 50 flows on the last 300 scores (at least 100) against the window scores. A source is blocked by the model when 5 of its flows exceed the threshold within 10 s, or by the rate rule, and a block is permanent.
+
+Five configurations differ only in what may block (Table IX), and each sees the same traffic in 5 runs of each scenario. The attack scenario contains a SYN flood, a UDP flood, an nmap scan and a slow SYN probe, each from its own host. The burst scenario contains no attack, only four legitimate bursts: a firmware download, a reconnection storm in which all six hosts reconnect at once, a camera stream and a discovery sweep. The distributed scenario contains four low-rate SYN sources, each below the rate limit, and a SYN flood from random spoofed addresses. Two further scenarios contain normal traffic only, for 300 s, and reconnection storms of five strengths.
+\begin{table*}[!t]
+\renewcommand{\arraystretch}{1.15}
+\setlength{\tabcolsep}{3pt}
+\caption{Experiment 3b: Live Ablation}
+\centering
+\scriptsize
+\begin{tabular}{@{}>{\raggedright\arraybackslash\hspace{0pt}}p{0.1370\dimexpr\linewidth-12\tabcolsep\relax}>{\centering\arraybackslash\hspace{0pt}}p{0.2603\dimexpr\linewidth-12\tabcolsep\relax}>{\centering\arraybackslash\hspace{0pt}}p{0.1233\dimexpr\linewidth-12\tabcolsep\relax}>{\centering\arraybackslash\hspace{0pt}}p{0.1507\dimexpr\linewidth-12\tabcolsep\relax}>{\centering\arraybackslash\hspace{0pt}}p{0.1918\dimexpr\linewidth-12\tabcolsep\relax}>{\centering\arraybackslash\hspace{0pt}}p{0.1370\dimexpr\linewidth-12\tabcolsep\relax}@{}}
+\hline
+\textbf{Config.} & \textbf{May block} & \textbf{Attacks stopped} & \textbf{Time to block (s)} & \textbf{Normal hosts blocked (A / B / D / N)} & \textbf{Distrib. sources stopped} \\ \hline
+Lab & model, lab threshold & 0/20 & none & 0 / 0 / 0 / 0 & 0/25 \\
+Step 1 & model, Step 1 threshold & 7/20 & 1.6 to 14.5 & 6 / 14 / 6 / 0 & 0/25 \\
+Rate & rate rule, always on & 20/20 & 2.0 to 14.4 & 0 / 30 / 0 / 0 & 0/25 \\
+Rate + KS & rate rule while warning & 20/20 & 1.3 to 14.4 & 0 / 30 / 0 / 0 & 0/25 \\
+Full & Step 1 model + rate while warning & 20/20 & 2.0 to 15.2 & 0 / 28 / 0 / 6 & 0/25 \\
+\hline
+\end{tabular}
+\par\vspace{2pt}\parbox{\linewidth}{\scriptsize 5 runs per scenario and configuration. Attacks stopped: attack sources blocked over all runs. Time to block: range of the per-attack medians from attack start. Normal hosts: hosts blocked over all runs, of 6 per run, in the attack (A), burst (B), distributed (D) and normal-only (N) scenarios.}
+\end{table*}
+
+The lab threshold of the live detector, 0.76, lies above every score on the live network, so the lab configuration blocked nothing in any run, attack or not. This is the silent direction of Experiment 1 on a live network. The lab threshold is also fragile: it equals the score of 28\% of the normal IoT-23 validation flows, which share one feature vector, so a small change of the inputs moves all of them across it. Step 1 lowered the threshold to 0.050 to 0.068 (lowest to highest run). The model then stopped the nmap scan in all runs after a median 14.5 s, because 1,999 of its 2,000 flows exceed the new threshold, and the slow SYN probe in 2 runs. It missed both floods in every run, since their flows score below the threshold. The model alone also blocked normal hosts: 14 hosts inside the firmware-download window over the 5 burst runs, all six hosts in one attack run and one distributed run, and all six hosts in one of the ten normal-only runs that allowed model blocking. A threshold set on a few hundred flows sits close to the largest window score, so short changes in normal traffic exceed it.
+
+The rate rule closes the gap left by the model. With the rule always on, all four attacks were stopped in every run: the floods and the slow probe within 2.0 s (SYN flood) to 3.9 s (slow probe) and the scan within 14.4 s. Of the attack packets, 83\% (UDP flood) to 94\% (SYN flood) were dropped. On normal traffic alone it blocked no host in any of the 15 runs where it was active. The cost appears in bursts: the limit of 18 to 27 new flows per 5 s (lowest to highest run) cannot tell a reconnection storm from a flood. All six normal hosts were blocked in every storm run, a median 4.4 s after the storm began.
+
+In a storm sweep (six hosts, requests 0.50 to 0.12 s apart for about 10 s, five runs each), no host was blocked when the largest per-host count in 5 s stayed below the limit (peak over limit 0.59 to 0.96). Hosts were blocked whenever it exceeded it (1.03 to 1.71). The limit, set from a 60 s window, varied from 21 to 39 flows per 5 s, so the same storm was blocked in 3 of 5 runs.
+
+Gating the rate rule with the KS warning was meant to prevent this cost, and as run it did not. The warning was on in 99\% to 100\% of checks after the first attack and in 57\% to 87\% in the burst scenario (lowest to highest of the five configurations), already during the firmware download. The gated rule therefore blocked the same 30 normal hosts in 5 burst runs. With normal traffic only it was on in 80\% of the 630 checks. Much of this comes from IPv6 neighbour-discovery flows, which score near zero and fall mostly inside the commissioning window. Replaying the warning on the stored flows without IPv6 link-local sources (the replay reproduces every logged warning share when they are kept) gives 19\% with normal traffic only, 53\% in bursts and 65\% to 78\% in storms, while attacks keep it on in nearly every check. The filtered warning would still have been on at 18 of 30 gated blocks of normal hosts and at 16 of 20 in the attack runs. Which flows enter the detector decides how often the warning is on.
+
+No configuration stopped any source in the distributed scenario. Each low-rate source sent about 134 flows in 40 s, below the limit, and none of them exceeded the Step 1 threshold. The spoofed flood produced about 9,900 flows from random addresses, so no single source ever reached the limit, and a block on a spoofed address would not stop the next packet. Per-source rules cannot stop attacks that spread their traffic over many sources.
+\subsection{Experiment 3c: Does the Procedure Run on an IoT Device?}
+
+An nRF52 DK (nRF52832, Cortex-M4F, 64 MHz)~\cite{r28} ran two SHAP-selected students as integer networks (1,000 test and 1,000 normal commissioning flows each). The live detector ran in float32, with the real-home commissioning window of Experiment 2 and 200 test flows from the real home and IoT-23. The board computes every prediction, the threshold of Eq. (7) and the distance of Eq. (8), compares each with the PC, and times them with the cycle counter, median of 5 repeats (Table X).
+\begin{table}[!t]
+\renewcommand{\arraystretch}{1.15}
+\setlength{\tabcolsep}{3pt}
+\caption{Experiment 3c: Procedure on the nRF52832}
+\centering
+\footnotesize
+\begin{tabular}{@{}>{\raggedright\arraybackslash\hspace{0pt}}p{0.3474\dimexpr\linewidth-8\tabcolsep\relax}>{\centering\arraybackslash\hspace{0pt}}p{0.2175\dimexpr\linewidth-8\tabcolsep\relax}>{\centering\arraybackslash\hspace{0pt}}p{0.2175\dimexpr\linewidth-8\tabcolsep\relax}>{\centering\arraybackslash\hspace{0pt}}p{0.2175\dimexpr\linewidth-8\tabcolsep\relax}@{}}
+\hline
+\textbf{Quantity} & \textbf{CICIoMT2024 binary} & \textbf{CICIoT2023 34-class} & \textbf{Live detector} \\ \hline
+Parameters / model bytes & 2,978 / 3,808 & 14,690 / 16,592 & 7,170 / 28,680 \\
+Arithmetic & int8 & int8 & float32 \\
+Predictions differing from PC & 0 of 1,000 & 0 of 1,000 & 0 of 200 \\
+Step 1 threshold, device = PC & 0.5554901 & 0.9096878 & 0.9993516 \\
+KS distance, device = PC & 0.9550 & 0.9530 & 0.1000 \\
+Time per flow, median (ms) & 0.43 & 1.74 & 1.35 \\
+Step 1 + KS check (ms) & 17.9 & 16.5 & 6.5 \\
+\hline
+\end{tabular}
+\par\vspace{2pt}\parbox{\linewidth}{\scriptsize Students: integer kernel with Cortex-M4 DSP instructions. Step 1 on 1,000 scores; KS check on 1,000 vs 1,000 scores (students) or 1,000 vs 100 real-home scores (live detector). Time per flow includes input conversion and the score.}
+\end{table}
+
+All predictions, all three thresholds and all three KS distances are identical to the PC, and the largest score difference is 2.4\ensuremath{\cdot}$10^{- 7}$. Step 1 and the KS check together take about 18 ms per 1,000 flows, against 427 ms (2-class model) to 1,737 ms (34-class) for classifying them, so the procedure adds little to a device that already runs a detector.
+\subsection{Comparison with Published Results}
+
+Table XI sets the numbers reported by the closest studies next to the matching numbers of this work. None uses the same data, so it shows what each study measured, not a ranking. All find that a threshold breaks under shift while the ranking may survive; none tests the repair in time order, live or on a device.
+\begin{table}[!t]
+\renewcommand{\arraystretch}{1.15}
+\setlength{\tabcolsep}{3pt}
+\caption{Reported Results of Closest Studies and of This Work}
+\centering
+\scriptsize
+\begin{tabular}{@{}>{\raggedright\arraybackslash\hspace{0pt}}p{0.3175\dimexpr\linewidth-6\tabcolsep\relax}>{\centering\arraybackslash\hspace{0pt}}p{0.3333\dimexpr\linewidth-6\tabcolsep\relax}>{\centering\arraybackslash\hspace{0pt}}p{0.3492\dimexpr\linewidth-6\tabcolsep\relax}@{}}
+\hline
+\textbf{Study and setting} & \textbf{Reported result} & \textbf{This work, same quantity} \\ \hline
+Ha \& Kim~\cite{r8}: CICIDS2017, unseen attack family, threshold from benign validation flows of the same data, 1\% & worst 5\% of runs at 1.5\% (5 min windows) to 1.9\% (1 min) FPR for tabular models, 11\% (1 min) to 15\% (5 min) for graph models; measured on benign test traffic, so the rise is normal drift & new traffic: worst 5\% of models at 6.6\% (19-class) to 8.7\% (2-class) on CICIoMT2024 and 19.6\% in the real home \\
+Yue et al.~\cite{r17}: N-BaIoT, 1\% threshold moved to an unseen benign device & mean 2.93\% (median 0.83\%); 20 of 54 runs above 1\%, worst 47.4\% & median 3.0\% (19-class) to 3.9\% (6-class) on CICIoMT2024; 3.4\% (XGBoost) to 19.8\% (small MLP) in the real home; after Step 1, median 0.00\% (48-1, L) to 1.04\% (real home) in Case 1 \\
+Jin \& Lee~\cite{r7}: cross-dataset and chronological CICIDS2017, 5\%, one seed & target FPR 18.9\% or zero recall at the source threshold; 7.27\% on the test day; target-score budgets do not repair the failure & both failure directions on IoT captures (Table IV); a re-set threshold on 1,000 normal flows repairs Case 1 but not Case 2, and ages in time order \\
+Nguyen et al.~\cite{r10}: CICIoT2023, IoTID20, RT-IoT2022; threshold adapted every 200 samples & FPR 3.1\% with no fixed target; streams randomly reordered, not in wall-clock order & time-ordered windows: re-set threshold ages, real home 95th percentile 1.8\% \\
+Bouke et al.~\cite{r9}: CICIDS-2017 replay & ROC-AUC 0.84 to 0.86 while fixed-threshold detection falls to 8\% & ROC-AUC 0.986 with $R^{*}_{1\%}$ of 0.00 on capture 34-1 (0.96 without scan-like flows; 3-1 then 0.95 and 0.40) \\
+Microcontroller studies~\cite{r32,r33,r34}: ESP32, ATmega2560 and ESP32-C3, Cortex-M4 & 0.25 ms (ESP32), 5.6 microseconds (tree), under 2.5 ms; ESP32 accuracy 80.8\% against 99.98\% on the PC; no flow-by-flow check or on-device re-set & nRF52832: 0 of 2,200 predictions differ from the PC; 0.43 to 1.74 ms per flow; Step 1 and KS check on the device in 6.5 to 17.9 ms \\
+Ahmed et al.~\cite{r14}: CIC-IDS2017 and 2018, one-year gap & label-free accuracy estimate 1.000 for a model with true accuracy 0.285 and 0.449; KS used only to describe the shift & KS warning: AUC 0.63 within IoT-23, fires on normal traffic alone \\
+\hline
+\end{tabular}
+\par\vspace{2pt}\parbox{\linewidth}{\scriptsize Values as reported by each study on its own data and models; this work: values of Tables IV and VI and Experiments 2, 3a and 3c. No study above tests a repair on a live network or a microcontroller. Microcontroller rows: De Bernardis et al. and Ortiz-Garcés et al. from their abstracts; Dehrouyeh et al. from the full text.}
+\end{table}
+\section{Discussion}
+\subsection{Implications}
+
+Reliability after deployment is a property of the operating point, not of accuracy or AUC. Four practices follow. First, re-set the threshold on site from at least 1,000 normal flows of a verified clean window, and repeat it. Second, check that the commissioned threshold lies below the maximum score, and judge detectors by recall at the budget on held-out captures. Third, treat a score-shift warning as a request for a labelled check. Fourth, size rate limits from a window long enough to contain legitimate bursts.
+\subsection{A Note on IoT-23 Labels}
+
+IoT-23 labels connection attempts from the infected device benign in some captures and attacks in others (most in 43-1, 35-1 and 33-1; the current release agrees in all 8 captures compared). Yang reports, in a preprint not yet peer reviewed, that 30.2 million TCP scan attempts of infected devices in three captures are labelled benign, 97.8\% of that class, and that sampled probes in two captures carry the sequence-number fingerprint of Mirai's scanner~\cite{r35}; the three captures above hold 30,200,084 such flows. These flows are therefore most likely mislabelled; the results keep the published labels for comparability, and Table VI gives both. The mechanism differs from Yang's: there, label noise ranks detectors that miss the scans above those that catch them; here, a high AUC coexists with no recall at the budget. Without these flows, four settings change case (Table VI): 1-1 in both designs, 34-1, decided by 9 of 466 normal flows, and the same-family 49-1, so the most extreme AUC example of Section V-A rests on these flows. Capture 7-1, which has none, and 3-1 in LOCO stay in Case 2; 35-1 cannot be decided. Step 1 still fails where enough normal flows remain: on 1-1 with 80\% (H) and 98\% (L) recall but 4.3\% and 4.2\% FPR, and on 34-1 with 1.5\% recall from 228 normal flows. The finding holds; its explanation by Case 2 holds for 7-1 and 3-1 only.
+\subsection{Limitations}
+
+Shift is shown on two datasets and 11 IoT-23 settings. IoT-23 flows are a capped sample, so attack shares are not those of the networks. The real-home traces contain no attacks, so recall there is measured on IoT-23 flows. Commissioning contamination was tested on one IoT-23 capture and on injected IoT-23 attacks in the real home. The live testbed is emulated, its normal traffic is synthetic, its commissioning windows held 40 to 376 flows, its blocks are permanent, and the gateway scored IPv6 link-local flows, which inflate the live warning share (Section V-D). The on-device test measured no energy. The model pool was developed while test results were visible, although the rise in false alarms holds across the pool (Section IV-B). Trained on the published file-name labels, a CIC detector flags more clean normal traffic~\cite{r19}, so part of the CICIoMT2024 rise may come from the labels; its recall is measured against them.
+\section{Conclusion}
+
+A lab false-alarm budget breaks on new IoT traffic, by flooding the operator or by silently missing attacks. Re-setting the threshold on clean normal flows restores the median rate where attacks still rank above normal traffic, within the limits of window contamination and time order. A KS warning signals changed traffic, not failed detection. In a live testbed, rate blocking stopped single-source attacks within seconds but blocked every normal host whose legitimate burst exceeded the limit. Gating it with the KS warning did not prevent this, partly because IPv6 neighbour-discovery flows kept the warning on, and no rule stopped distributed low-rate or spoofed attacks. On a microcontroller the procedure reproduces the PC exactly. Future work will test periodic commissioning on real networks with attacks and measure energy.
+
+\textbf{Code and data availability.} The code of all experiments is available at \url{https://github.com/RaunakJangid/bot-detection-} (commit 838669f). All datasets are public: CICIoT2023~\cite{r2,r29}, CICIoMT2024~\cite{r3}, IoT-23~\cite{r25} and the UNSW IoT traces~\cite{r26}.
+
+\begin{thebibliography}{35}
+\bibitem{r1} M. Antonakakis \emph{et al.}, "Understanding the Mirai botnet," in \emph{Proc. 26th USENIX Security Symp.}, 2017, pp. 1093--1110.
+\bibitem{r2} E. C. P. Neto, S. Dadkhah, R. Ferreira, A. Zohourian, R. Lu, and A. A. Ghorbani, "CICIoT2023: A real-time dataset and benchmark for large-scale attacks in IoT environment," \emph{Sensors}, vol. 23, no. 13, Art. no. 5941, 2023, doi: 10.3390/s23135941.
+\bibitem{r3} S. Dadkhah, E. C. P. Neto, R. Ferreira, R. C. Molokwu, S. Sadeghi, and A. A. Ghorbani, "CICIoMT2024: A benchmark dataset for multi-protocol security assessment in IoMT," \emph{Internet of Things}, vol. 28, Art. no. 101351, 2024, doi: 10.1016/j.iot.2024.101351.
+\bibitem{r4} S. A. Almahaqeri \emph{et al.}, "An optimized gradient boosting framework for IoT intrusion detection: A comprehensive evaluation on the CICIoT2023 dataset," \emph{Sci. Rep.}, vol. 16, Art. no. 16909, 2026, doi: 10.1038/s41598-026-47399-5.
+\bibitem{r5} S. Axelsson, "The base-rate fallacy and the difficulty of intrusion detection," \emph{ACM Trans. Inf. Syst. Secur.}, vol. 3, no. 3, pp. 186--205, 2000, doi: 10.1145/357830.357849.
+\bibitem{r6} R. Sommer and V. Paxson, "Outside the closed world: On using machine learning for network intrusion detection," in \emph{Proc. IEEE Symp. Security and Privacy}, 2010, pp. 305--316, doi: 10.1109/SP.2010.25.
+\bibitem{r7} H. Jin and H. Lee, "Benchmark-shift-aware intrusion detection for evolving network traffic: Cross-dataset generalization, calibrated alerting, and score-orientation diagnostics," \emph{Electronics}, vol. 15, no. 17, Art. no. 3761, 2026, doi: 10.3390/electronics15173761.
+\bibitem{r8} Y. Ha and K. Kim, "Operationally constrained zero-day intrusion detection with target-FPR calibration and similarity graph construction," \emph{Appl. Sci.}, vol. 16, no. 5, Art. no. 2284, 2026, doi: 10.3390/app16052284.
+\bibitem{r9} M. A. Bouke, M. S. Sayeed, S.-H. Heng, A. Abdullah, and M. Othman, "Multi-level distributional entropy from flow summary statistics for explainable network intrusion detection," arXiv:2606.29797, 2026.
+\bibitem{r10} H.-C. Nguyen, T. M. Ta, N.-T. Dao, Q.-H. Nguyen, and T.-N. Phung, "Feedback guided decision boundary adaptation for stable IoT intrusion detection under distribution shift," \emph{Discover Artif. Intell.}, vol. 6, Art. no. 1394, 2026, doi: 10.1007/s44163-026-02370-1.
+\bibitem{r11} R. F. Barber, E. J. Candès, A. Ramdas, and R. J. Tibshirani, "Conformal prediction beyond exchangeability," \emph{Ann. Statist.}, vol. 51, no. 2, pp. 816--845, 2023, doi: 10.1214/23-AOS2276.
+\bibitem{r12} Z. C. Lipton, Y.-X. Wang, and A. J. Smola, "Detecting and correcting for label shift with black box predictors," in \emph{Proc. 35th ICML}, 2018, pp. 3122--3130.
+\bibitem{r13} S. Rabanser, S. Günnemann, and Z. C. Lipton, "Failing loudly: An empirical study of methods for detecting dataset shift," in \emph{Proc. NeurIPS}, 2019.
+\bibitem{r14} W. Ahmed, M. A. Rahaman, P. Roy, and P. Alam, "The dashboard says 'perfect': A systematic audit of label-free model monitoring and test-time adaptation under temporal distribution shift in network intrusion detection," \emph{Front. Artif. Intell.}, vol. 9, Art. no. 1928858, 2026, doi: 10.3389/frai.2026.1928858.
+\bibitem{r15} R. Jangid, J. Kumar, and C. Joshi, "Bounded escalation for cascaded IoT intrusion detection and its use in failure-resilient SDN controller placement," submitted to \emph{IEEE Trans. Netw. Serv. Manag.}, 2026.
+\bibitem{r16} J. Doménech, O. León, M. S. Siddiqui, and J. Pegueroles, "Evaluating and enhancing intrusion detection systems in IoMT: The importance of domain-specific datasets," \emph{Internet of Things}, vol. 32, Art. no. 101631, 2025, doi: 10.1016/j.iot.2025.101631.
+\bibitem{r17} J. Yue, Y. Lu, and Y. Xie, "Detecting unseen IoT attacks with calibrated dual evidence under low false-positive budget," \emph{Entropy}, vol. 28, no. 9, Art. no. 1026, 2026, doi: 10.3390/e28091026.
+\bibitem{r18} A. Farmani, K. Barati, and S. Mishan, "Toward deployment-oriented benchmarking of intrusion detection systems: Integrating threshold dynamics, distribution shift, and interpretability into comparative model evaluation," \emph{Sci. Rep.}, 2026, doi: 10.1038/s41598-026-78345-0.
+\bibitem{r19} H. N. Noura and O. Salman, "IoT-PRISM: CICIoT2023, CICIoMT2024 and CIC IIoT 2025 rebuilt from their packet captures, with sender-derived labels, leakage-controlled splits and flow features for intrusion detection," arXiv:2612.10484, 2026.
+\bibitem{r20} S. Garg, S. Balakrishnan, Z. C. Lipton, B. Neyshabur, and H. Sedghi, "Leveraging unlabeled data to predict out-of-distribution performance," in \emph{Proc. ICLR}, 2022.
+\bibitem{r21} A. N. Angelopoulos and S. Bates, "A gentle introduction to conformal prediction and distribution-free uncertainty quantification," arXiv:2107.07511, 2021.
+\bibitem{r22} R. Jordaney \emph{et al.}, "Transcend: Detecting concept drift in malware classification models," in \emph{Proc. 26th USENIX Security Symp.}, 2017, pp. 625--642.
+\bibitem{r23} B. Lantz, B. Heller, and N. McKeown, "A network in a laptop: Rapid prototyping for software-defined networks," in \emph{Proc. 9th ACM Workshop Hot Topics Netw.}, 2010.
+\bibitem{r24} J. Jung, B. Krishnamurthy, and M. Rabinovich, "Flash crowds and denial of service attacks: Characterization and implications for CDNs and web sites," in \emph{Proc. 11th Int. World Wide Web Conf.}, 2002, pp. 293--304.
+\bibitem{r25} S. Garcia, A. Parmisano, and M. J. Erquiaga, "IoT-23: A labeled dataset with malicious and benign IoT network traffic," Zenodo, 2020, doi: 10.5281/zenodo.4743746.
+\bibitem{r26} A. Sivanathan \emph{et al.}, "Classifying IoT devices in smart environments using network traffic characteristics," \emph{IEEE Trans. Mobile Comput.}, vol. 18, no. 8, pp. 1745--1759, 2019.
+\bibitem{r27} V. Paxson, "Bro: A system for detecting network intruders in real-time," \emph{Comput. Netw.}, vol. 31, no. 23--24, pp. 2435--2463, 1999.
+\bibitem{r28} Nordic Semiconductor, \emph{nRF52832 Product Specification}, v1.8, 2021.
+\bibitem{r29} HIMADRI07, "CICIoT2023," Kaggle, 2025, \url{kaggle.com/datasets/himadri07/ciciot2023}.
+\bibitem{r30} T. Chen and C. Guestrin, "XGBoost: A scalable tree boosting system," in \emph{Proc. 22nd ACM SIGKDD}, 2016, pp. 785--794.
+\bibitem{r31} G. Hinton, O. Vinyals, and J. Dean, "Distilling the knowledge in a neural network," arXiv:1503.02531, 2015.
+\bibitem{r32} F. Dehrouyeh, L. Yang, F. Badrkhani Ajaei, and A. Shami, "On TinyML and cybersecurity: Electric vehicle charging infrastructure use case," arXiv:2404.16894, 2024, accepted in \emph{IEEE Access}.
+\bibitem{r33} E. P. De Bernardis, O. Kuznetsov, M. Arnesano, P. Zhansaya, and M. Sydykova, "Lightweight machine learning intrusion detection for IoT/IIoT networks: Quantisation strategies and physical deployment on resource-constrained microcontrollers," \emph{Electronics}, vol. 15, no. 13, Art. no. 2869, 2026, doi: 10.3390/electronics15132869.
+\bibitem{r34} I. Ortiz-Garcés, M. Román-Cañizares, P. Palacios, and W. Villegas-Ch, "NAS-optimized tinyML intrusion detection for ultralow-power IoT edge devices," \emph{Internet of Things}, vol. 39, Art. no. 102034, 2026, doi: 10.1016/j.iot.2026.102034.
+\bibitem{r35} G. Yang, "Mislabelled scanning in IoT-23 rewards the detectors that miss it," SSRN preprint, 2026, doi: 10.2139/ssrn.7669118.
+\end{thebibliography}
+
+\end{document}

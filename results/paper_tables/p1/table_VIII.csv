@@ -1,0 +1,6 @@
+Signal,"AUC, 18 settings",Cluster 95% CI,"AUC, IoT-23 only"
+KS distance of scores,0.93,0.60 to 1.00,0.78
+Model disagreement,0.84,0.51 to 1.00,0.78
+ATC [20],0.69,0.31 to 1.00,0.52
+Domain-classifier AUC,0.59,0.24 to 0.80,0.44
+Conformal abstention [14],0.53,0.16 to 0.89,0.44

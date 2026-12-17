@@ -1,0 +1,9 @@
+Data,Settings,Models
+CICIoMT2024 [3],"3 tasks, later test hours","73, 84, 84"
+CICIoT2023 [2],provided split (control),61
+CICIoT2023 ↔ CICIoMT2024,"cross-dataset, 2 directions",5 each
+IoT-23 [25],"2 same-family, 2 hold-out, 7 LOCO captures",24 or 9
+IoT-23,random split (control),24
+UNSW smart home [26],"3 days, normal traffic only",10
+"Mininet + Zeek [23, 27]",live network,1
+nRF52832 [28],on-device check,"2 students, live"

@@ -1,0 +1,6 @@
+RQ,Experiment,Comparison,Measures
+RQ1,1: lab threshold,control vs shifted settings,"FPR, FPRw, B3, recall, R*"
+RQ2,2: commissioning,"lab vs Step 1; window start and K; 0, 1, 5, 10% attack flows in the window","FPR, FPRw, recall"
+RQ3,3a: shift warning,KS vs four label-free signals; attack share matched; held-out threshold,"AUC, warning rates"
+RQ3,3b: live ablation,"5 configurations, 5 scenarios, 5 runs","time to block, hosts blocked"
+RQ3,3c: on device,nRF52832 vs PC,"agreement, time"

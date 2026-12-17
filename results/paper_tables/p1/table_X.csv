@@ -1,0 +1,8 @@
+Quantity,CICIoMT2024 binary,CICIoT2023 34-class,Live detector
+Parameters / model bytes,"2,978 / 3,808","14,690 / 16,592","7,170 / 28,680"
+Arithmetic,int8,int8,float32
+Predictions differing from PC,"0 of 1,000","0 of 1,000",0 of 200
+"Step 1 threshold, device = PC",0.5554901,0.9096878,0.9993516
+"KS distance, device = PC",0.9550,0.9530,0.1000
+"Time per flow, median (ms)",0.43,1.74,1.35
+Step 1 + KS check (ms),17.9,16.5,6.5
