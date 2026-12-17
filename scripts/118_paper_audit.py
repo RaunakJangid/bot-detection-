@@ -50,6 +50,9 @@ def main():
     over = sorted({x for x in cites if x > nref})
     if over:
         issues.append(f"citation numbers above reference count {nref}: {over}")
+    braces = re.findall(r".{0,30}[A-Za-z0-9*%]\{[^{}\s]{1,8}\}.{0,30}", flat)   # leaked markup, e.g. R{*}{1%}
+    if braces:
+        issues.append("literal braces in text: " + " | ".join(braces[:5]))
     srcs = open(src, encoding="utf-8").read()
     if "—" in srcs:
         issues.append("em dash in builder source")

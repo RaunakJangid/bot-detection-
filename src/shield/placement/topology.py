@@ -89,7 +89,10 @@ def load_zoo(name: str, cache_dir: Path) -> Topology:
     G = raw.subgraph(located).copy()
     G.remove_edges_from(nx.selfloop_edges(G))
     G = _largest_component_relabelled(G)
-    coords = np.array([[float(G.nodes[v]["Latitude"]), float(G.nodes[v]["Longitude"])] for v in G.nodes])
+    # Index coordinates by node label: after relabelling, G.nodes does not iterate 0..n-1 in order (bug fixed
+    # 2026-11-19; earlier placement runs used mismatched coordinates).
+    coords = np.array([[float(G.nodes[v]["Latitude"]), float(G.nodes[v]["Longitude"])]
+                       for v in range(G.number_of_nodes())])
     for u, v in G.edges:
         km = haversine_km(*coords[u], *coords[v])
         G.edges[u, v]["delay"] = max(km / KM_PER_MS, 0.01)
